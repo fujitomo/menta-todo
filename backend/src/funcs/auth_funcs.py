@@ -98,15 +98,8 @@ class AuthFuncs:
         return "".join(randlst)
 
     @staticmethod
-    async def email_exists(collection: Any, email: str, is_authnticated: bool):
-        return await collection.find_one(
-            {
-                "$and": [
-                    {REGISTRANT.EMAIL: email},
-                    {REGISTRANT.IS_AUTHENTICATED: is_authnticated},
-                ]
-            }
-        )
+    async def email_exists(registrant_repo: Any, email: str, is_authnticated: bool):
+        return await registrant_repo.find_by_email(email, is_authnticated)
 
     @staticmethod
     def get_access_token(user_id: str) -> str:
@@ -147,14 +140,14 @@ class AuthFuncs:
         return True
 
     @staticmethod
-    async def get_avatar_photo_hash(collection: Any, usrId: str) -> str:
-        profile = await collection.find_one({REGISTRANT.USER_ID: usrId})
+    async def get_avatar_photo_hash(registrant_repo: Any, usrId: str) -> str:
+        profile = await registrant_repo.find_by_user_id(usrId)
         result = profile[REGISTRANT.AVATAR_PHOTO_HASH]
         return str(result)
 
     @staticmethod
-    async def get_avatar_photo(collection: Any, usrId: str) -> str:
-        profile = await collection.find_one({REGISTRANT.USER_ID: usrId})
+    async def get_avatar_photo(registrant_repo: Any, usrId: str) -> str:
+        profile = await registrant_repo.find_by_user_id(usrId)
         result = profile[REGISTRANT.AVATAR_PHOTO]
         return str(result)
 

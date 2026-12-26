@@ -2,13 +2,12 @@ from typing import List, Optional
 
 from constants import BasicResponses, Endpoints, Tags
 from constants.models import TodoRequestModel
-from constants.other import COLLLECTION, ERROR_MESSAGE, SUCCESS_MESSAGE, TODO
+from constants.other import ERROR_MESSAGE, SUCCESS_MESSAGE, TODO
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.security import HTTPBearer
 from funcs import AuthFuncs, DbFuncs, ExceptionFuncs, UtilFuncs
 from funcs.todo_funcs import TodoFuncs
 from funcs.util_funcs import UtilFuncs
-from motor.motor_asyncio import AsyncIOMotorDatabase
 from pydantic import BaseModel
 
 
@@ -32,10 +31,8 @@ async def endpoint(
     request: Request,
     attachments: Optional[List[UploadFile]] = File(default=None),
     request_model: TodoRequestModel = Form(...),
-    db: AsyncIOMotorDatabase = Depends(DbFuncs.get_database),
+    repos=Depends(DbFuncs.get_repos),
 ):
-    # DBのコレクションを定義
-    collection = db[COLLLECTION.TODO]
     token_info: AuthFuncs.TokenPayload = request.state.token_info
     await TodoFuncs.check_tododata(attachments, request_model)
     todo_id = UtilFuncs.get_uniqueid()
@@ -51,8 +48,7 @@ async def endpoint(
         if request_model.current_state is not None
         else None
     )
-    # TODO TODOクラスからの値取得がtitle以降できない(Noneになる)
-    result = await collection.insert_one(
+    acknowledged = await repos.todo.insert(
         {
             TODO.USER_ID: token_info.user_id,
             TODO.TODO_ID: todo_id,
@@ -70,7 +66,7 @@ async def endpoint(
         }
     )
 
-    if not result.acknowledged:
+    if not acknowledged:
         ExceptionFuncs.raise_internal_server_error(ERROR_MESSAGE.CREATE_FAILED)
 
     return Response(message=SUCCESS_MESSAGE.CREATE)

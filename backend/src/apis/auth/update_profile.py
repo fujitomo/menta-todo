@@ -5,7 +5,6 @@ from urllib.parse import urlparse
 from constants import BasicResponses, Endpoints, Tags
 from constants.models import MultiPartModel
 from constants.other import (
-    COLLLECTION,
     ERROR_MESSAGE,
     REGISTRANT,
     SETTINGS,
@@ -16,7 +15,6 @@ from fastapi.security import HTTPBearer
 from funcs import AuthFuncs, DbFuncs, ExceptionFuncs, UtilFuncs
 from funcs.upload_file import FileManager
 from funcs.util_funcs import UtilFuncs
-from motor.motor_asyncio import AsyncIOMotorDatabase
 from pydantic import BaseModel
 
 
@@ -46,35 +44,28 @@ async def endpoint(
     request: Request,
     request_model: RequestModel = Form(...),
     file: Optional[UploadFile] = File(default=None),
-    db: AsyncIOMotorDatabase = Depends(DbFuncs.get_database),
+    repos=Depends(DbFuncs.get_repos),
 ):
-    # DBのコレクションを定義
-    collection = db[COLLLECTION.REGISTRANT]
     token_info: AuthFuncs.TokenPayload = request.state.token_info
 
     print("file", file)
-    result = await collection.update_one(
+    matched_count = await repos.registrant.update_by_user_id(
+        token_info.user_id,
         {
-            "$and": [
-                {REGISTRANT.USER_ID: token_info.user_id},
-                {REGISTRANT.BIRTHDAY: {"$exists": True}},
-            ]
+            REGISTRANT.USER_NAME: request_model.user_name,
+            REGISTRANT.BIRTHDAY: UtilFuncs.get_date_isoformat(
+                request_model.birthday
+            ),
+            REGISTRANT.AVATAR_NAME: request_model.avatar_name,
+            REGISTRANT.AVATAR_PHOTO: None,
+            REGISTRANT.AVATAR_PHOTO_HASH: None,
+            REGISTRANT.UPDATE_DATE: UtilFuncs.get_now_isodatetime(),
         },
-        {
-            "$set": {
-                REGISTRANT.USER_NAME: request_model.user_name,
-                REGISTRANT.BIRTHDAY: UtilFuncs.get_date_isoformat(
-                    request_model.birthday
-                ),
-                REGISTRANT.AVATAR_NAME: request_model.avatar_name,
-                REGISTRANT.AVATAR_PHOTO: None,
-                REGISTRANT.AVATAR_PHOTO_HASH: None,
-                REGISTRANT.UPDATE_DATE: UtilFuncs.get_now_isodatetime(),
-            }
-        },
+        require_not_deleted=False,
+        require_birthday=True,
     )
 
-    if result.matched_count == 0:
+    if matched_count == 0:
         ExceptionFuncs.raise_not_found(ERROR_MESSAGE.NOT_FOUND)
 
     if file:
@@ -84,7 +75,7 @@ async def endpoint(
             ExceptionFuncs.raise_entity_too_large(ERROR_MESSAGE.UPLOAD_FILE_SIZE)
 
         hs = FileManager.hash_binary_to_md5(file_byte)
-        db_hs = await AuthFuncs.get_avatar_photo_hash(collection, token_info.user_id)
+        db_hs = await AuthFuncs.get_avatar_photo_hash(repos.registrant, token_info.user_id)
 
         if not db_hs:
             ExceptionFuncs.raise_not_found(ERROR_MESSAGE.NOT_FOUND)
@@ -92,36 +83,29 @@ async def endpoint(
         if hs != db_hs:
             file_manager = FileManager()
             avatar_photo = await AuthFuncs.get_avatar_photo(
-                collection, token_info.user_id
+                repos.registrant, token_info.user_id
             )
 
             parsed_url = urlparse(avatar_photo)
 
-            # Pathの部分だけを取得
             path_only = parsed_url.path.lstrip("/")
             file_manager.delete(f"{path_only}")
             avatar_image = file_manager.upload(
                 file_byte, f"{token_info.user_id}/{SETTINGS.FOLDER_AVATAR_PHOTO}"
             )
 
-            result = await collection.update_one(
+            matched_count = await repos.registrant.update_by_user_id(
+                token_info.user_id,
                 {
-                    "$and": [
-                        {REGISTRANT.USER_ID: token_info.user_id},
-                        {REGISTRANT.BIRTHDAY: {"$exists": True}},
-                        {REGISTRANT.DELETE_DATE: None},
-                    ]
+                    REGISTRANT.AVATAR_PHOTO: avatar_image,
+                    REGISTRANT.AVATAR_PHOTO_HASH: hs,
+                    REGISTRANT.UPDATE_DATE: UtilFuncs.get_now_isodatetime(),
                 },
-                {
-                    "$set": {
-                        REGISTRANT.AVATAR_PHOTO: avatar_image,
-                        REGISTRANT.AVATAR_PHOTO_HASH: hs,
-                        REGISTRANT.UPDATE_DATE: UtilFuncs.get_now_isodatetime(),
-                    }
-                },
+                require_not_deleted=True,
+                require_birthday=True,
             )
 
-            if result.matched_count == 0:
+            if matched_count == 0:
                 ExceptionFuncs.raise_not_found(ERROR_MESSAGE.NOT_FOUND)
 
     return Response(message=SUCCESS_MESSAGE.UPDATE)

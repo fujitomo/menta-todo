@@ -2,9 +2,7 @@ from typing import List, Optional
 
 from constants import BasicResponses, Endpoints, Tags
 from constants.models import TodoUpdateRequestModel
-from constants.other import (COLLLECTION, ERROR_MESSAGE, SUCCESS_MESSAGE, TODO,
-                             TODO_STATE)
-from motor.motor_asyncio import AsyncIOMotorDatabase
+from constants.other import ERROR_MESSAGE, SUCCESS_MESSAGE, TODO, TODO_STATE
 from fastapi import APIRouter, Depends, File, Request, UploadFile
 from fastapi.security import HTTPBearer
 from funcs import AuthFuncs, DbFuncs, ExceptionFuncs, UtilFuncs
@@ -33,20 +31,12 @@ async def endpoint(
     request: Request,
     request_model: TodoUpdateRequestModel,
     attachments: Optional[List[UploadFile]] = File(default=None),
-    db: AsyncIOMotorDatabase = Depends(DbFuncs.get_database),
+    repos=Depends(DbFuncs.get_repos),
 ):
-    # DBのコレクションを定義
-    collection = db[COLLLECTION.TODO]
     token_info: AuthFuncs.TokenPayload = request.state.token_info
     await TodoFuncs.check_tododata(attachments, request_model)
 
-    old_data = await collection.find_one(
-                     {"$and": [{TODO.TODO_ID: request_model.todo_id},
-                               {TODO.DELETE_DATE: {"$eq": None}}]},
-                     {TODO.ATTACHMENTS: 1,
-                      TODO.ATTACHMENTS_HASH: 1,
-                      TODO.CURRENT_STATE: 1}
-    )
+    old_data = await repos.todo.get_by_todo_id(request_model.todo_id)
 
     if not old_data:
         ExceptionFuncs.raise_not_found(ERROR_MESSAGE.NOT_FOUND)
@@ -87,13 +77,13 @@ async def endpoint(
     if completed_date is not None:
         set_payload[TODO.COMPLETED_DATE] = completed_date
 
-    result = await collection.update_one(
-            {"$and": [{TODO.USER_ID: token_info.user_id},
-                      {TODO.TODO_ID: request_model.todo_id},
-                      {TODO.DELETE_DATE: None}]},
-            {"$set": set_payload})
+    matched_count = await repos.todo.update_by_user_and_todo(
+        token_info.user_id,
+        request_model.todo_id,
+        set_payload,
+    )
 
-    if result.matched_count == 0:
+    if matched_count == 0:
         ExceptionFuncs.raise_not_found(ERROR_MESSAGE.NOT_FOUND)
 
     return Response(message=(SUCCESS_MESSAGE.UPDATE))

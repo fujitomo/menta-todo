@@ -5,6 +5,7 @@ from enum import Enum
 class DB_TYPE():
     DOCUMENT_DB = "DOCUMENT_DB"
     MONGO_DB = "MONGO_DB"
+    DYNAMODB = "DYNAMODB"
 
 class COLLLECTION():
     REGISTRANT = "registrant"

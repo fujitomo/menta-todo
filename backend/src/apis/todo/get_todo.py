@@ -1,10 +1,7 @@
-
 from funcs.util_funcs import UtilFuncs
-from funcs.todo_funcs import TodoFuncs
 from constants import BasicResponses, Endpoints, Tags
 from constants.models import TodoResponsModel
-from constants.other import COLLLECTION, ERROR_MESSAGE, TODO
-from motor.motor_asyncio import AsyncIOMotorDatabase
+from constants.other import ERROR_MESSAGE, TODO
 from fastapi import APIRouter, Depends, Request
 from fastapi.security import HTTPBearer
 from funcs import AuthFuncs, DbFuncs, ExceptionFuncs
@@ -32,18 +29,12 @@ bearer_scheme = HTTPBearer()
 async def endpoint(
     request: Request,
     request_model: RequestModel,
-    db: AsyncIOMotorDatabase = Depends(DbFuncs.get_database),
+    repos=Depends(DbFuncs.get_repos),
 ):
-    # DBのコレクションを定義
-    collection = db[COLLLECTION.TODO]
     token_info: AuthFuncs.TokenPayload = request.state.token_info
 
-    todo_data = await collection.find_one(
-                     {"$and": [{TODO.USER_ID: token_info.user_id},
-                               {TODO.TODO_ID: request_model.todo_id},
-                               {TODO.DELETE_DATE: {"$eq": None}}]},
-                     {TODO.ATTACHMENTS_HASH: 0,
-                      "_id": 0}
+    todo_data = await repos.todo.get_by_user_and_todo(
+        token_info.user_id, request_model.todo_id
     )
 
     if not todo_data:
@@ -57,7 +48,6 @@ async def endpoint(
                 processed_attachments.append(UtilFuncs.create_signed_url(attachment))
             else:
                 processed_attachments.append("")
-
 
         todo_data[TODO.ATTACHMENTS] = processed_attachments
 

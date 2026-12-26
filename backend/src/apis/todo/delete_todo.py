@@ -1,13 +1,11 @@
-
 from constants import BasicResponses, Endpoints, Tags
-from constants.other import COLLLECTION, ERROR_MESSAGE, SUCCESS_MESSAGE, TODO
-from motor.motor_asyncio import AsyncIOMotorDatabase
-from fastapi import APIRouter, Depends, Request
+from constants.other import ERROR_MESSAGE, SUCCESS_MESSAGE
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.security import HTTPBearer
 from funcs import AuthFuncs, DbFuncs, ExceptionFuncs, UtilFuncs
 from funcs.todo_funcs import TodoFuncs
 from pydantic import BaseModel
-from fastapi import Query
+
 
 class RequestModel(BaseModel):
     todo_id: str
@@ -32,33 +30,23 @@ bearer_scheme = HTTPBearer()
 async def endpoint(
     request: Request,
     todo_id: str = Query(...),  # DELETEメソッドはリクエストボディを受け取ろうとするとミドルウェア処理で403エラーになるため、クエリパラメータで受け取る
-    db: AsyncIOMotorDatabase = Depends(DbFuncs.get_database),
+    repos=Depends(DbFuncs.get_repos),
 ):
-    # DBのコレクションを定義
-    collection = db[COLLLECTION.TODO]
     token_info: AuthFuncs.TokenPayload = request.state.token_info
 
-    count = await collection.count_documents(
-                     {"$and": [
-                         {TODO.USER_ID: token_info.user_id},
-                         {TODO.TODO_ID: todo_id},
-                         {TODO.DELETE_DATE: None}]}
+    exists = await repos.todo.exists_active(token_info.user_id, todo_id)
+
+    if not exists:
+        ExceptionFuncs.raise_not_found(ERROR_MESSAGE.NOT_FOUND)
+
+    matched_count = await repos.todo.soft_delete_by_todo_id(
+        todo_id,
+        UtilFuncs.get_now_isodatetime(),
     )
 
-    if count == 0:
+    if matched_count == 0:
         ExceptionFuncs.raise_not_found(ERROR_MESSAGE.NOT_FOUND)
 
-    result = await collection.update_one(
-            {"$and": [{TODO.TODO_ID: todo_id},
-                      {TODO.DELETE_DATE: {"$eq": None}}]},
-            {"$set": {
-                TODO.DELETE_DATE: UtilFuncs.get_now_isodatetime()
-            }})
-
-    if result.matched_count == 0:
-        ExceptionFuncs.raise_not_found(ERROR_MESSAGE.NOT_FOUND)
-
-    # 添付ファイル削除
     is_delete = TodoFuncs.delete_attachments(token_info.user_id,
                                              todo_id)
 

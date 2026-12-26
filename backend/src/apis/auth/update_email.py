@@ -1,8 +1,5 @@
-
 from constants import BasicResponses, Endpoints, Tags
-from constants.other import (COLLLECTION, EMAIL_MESSAGE, ERROR_MESSAGE,
-                             REGISTRANT, SUCCESS_MESSAGE)
-from motor.motor_asyncio import AsyncIOMotorDatabase
+from constants.other import EMAIL_MESSAGE, ERROR_MESSAGE, REGISTRANT, SUCCESS_MESSAGE
 from fastapi import APIRouter, Depends, Request
 from fastapi.security import HTTPBearer
 from funcs import AuthFuncs, DbFuncs, ExceptionFuncs, UtilFuncs, send_mail
@@ -35,49 +32,41 @@ bearer_scheme = HTTPBearer()
 async def endpoint(
     request: Request,
     request_model: RequestModel,
-    db: AsyncIOMotorDatabase = Depends(DbFuncs.get_database),
+    repos=Depends(DbFuncs.get_repos),
 ):
-    # DBのコレクションを定義
-    collection = db[COLLLECTION.REGISTRANT]
     token_info: AuthFuncs.TokenPayload = request.state.token_info
 
     email = request_model.email
-    # emailのフォーマット確認
     res = AuthFuncs.is_email_format(email)
     if not res:
         ExceptionFuncs.raise_bad_request(ERROR_MESSAGE.INVALID_MAIL_FORMAT)
 
-    # emailが既に登録されているか確認
-    is_email_exists = await AuthFuncs.email_exists(collection, request_model.email, True)
+    is_email_exists = await AuthFuncs.email_exists(repos.registrant, request_model.email, True)
 
     if is_email_exists:
         ExceptionFuncs.raise_conflict(ERROR_MESSAGE.DUPLICATED)
 
-    user = await collection.find_one({REGISTRANT.USER_ID: token_info.user_id})
+    user = await repos.registrant.find_by_user_id(token_info.user_id)
 
     if not user:
         ExceptionFuncs.raise_not_found(ERROR_MESSAGE.NOT_FOUND)
 
     onePassword = AuthFuncs.random_name(6)
-    result = await collection.update_one(
-        {"$and": [
-            {REGISTRANT.USER_ID: token_info.user_id},
-            {REGISTRANT.DELETE_DATE: None}
-        ]},
-        {"$set": {
+    matched_count = await repos.registrant.update_by_user_id(
+        token_info.user_id,
+        {
             REGISTRANT.EMAIL_UPDATE: email,
             REGISTRANT.ONETIME_PASSWORD: onePassword,
             REGISTRANT.NUMBER_GENRATION: AuthFuncs.get_next_number_genration(
                 user.get(REGISTRANT.NUMBER_GENRATION) or REGISTRANT.INIT_NUMBER_GENRATION
             ),
-            REGISTRANT.UPDATE_DATE: UtilFuncs.get_now_isodatetime()
-        }},
+            REGISTRANT.UPDATE_DATE: UtilFuncs.get_now_isodatetime(),
+        },
     )
 
-    if result.matched_count == 0:
+    if matched_count == 0:
         ExceptionFuncs.raise_not_found(ERROR_MESSAGE.NOT_FOUND)
 
-    # 有効期限を設定。
     try:
         await send_mail.send_mail_aws(
             EMAIL_MESSAGE.AWS_EMAIL_SUBJECT,

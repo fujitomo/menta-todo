@@ -92,7 +92,18 @@ Docker を使用せずにローカルで Python を実行する場合の手順�
    ```
 
 6. **環境変数の設定**
-   `.env.sandbox`をコピーして環境変数を設定します（または直接環境変数をエクスポート）。
+   `.env.sandbox` は Git 管理外です。初回は `.env.sandbox.example` をコピー、またはコピーしてリネームして使います。
+
+   ```bash
+   # 推奨: example を残したままコピー
+   copy .env.sandbox.example .env.sandbox
+
+   # または example をリネームして使う
+   # ren .env.sandbox.example .env.sandbox
+   ```
+
+   コピー後、`.env.sandbox` の値を自分の環境に合わせて編集します。
+   `.env.sandbox.example` 自体は編集用の雛形なので、通常はそのまま残します。
 
    ```bash
    # 開発用MongoDBがローカルで動いている必要があります
@@ -110,8 +121,14 @@ Docker を使用せずにローカルで Python を実行する場合の手順�
 Docker Compose を使用すると、MongoDB も含めた完全な開発環境を簡単に構築できます。
 
 1. **環境変数の設定**
-   `backend/.env.sandbox`ファイルを作成・編集します。
-   ※ `.env.sandbox.example` がある場合はコピーして使用してください。
+   `backend/.env.sandbox` は Git 管理外です。`backend/.env.sandbox.example` をコピーするか、コピーしてリネームして作成します。
+
+   ```bash
+   cd backend
+   copy .env.sandbox.example .env.sandbox
+   ```
+
+   作成した `.env.sandbox` を編集します。Docker Compose はこのファイルを読み込みます。
 
 2. **コンテナの起動**
 
@@ -130,13 +147,16 @@ Docker Compose を使用すると、MongoDB も含めた完全な開発環境を
 
 ## ⚙️ 環境変数
 
-`.env.sandbox`ファイルで以下の設定を行います。
+`.env.sandbox` ファイルで以下の設定を行います。未作成の場合は `.env.sandbox.example` をコピー、またはコピーしてリネームしてから編集してください。`.env.sandbox` は Git に含めません。
 
 | 変数名           | 説明                                   | デフォルト値/例                           |
 | ---------------- | -------------------------------------- | ----------------------------------------- |
 | `SERVER_LAMBDA`  | AWS Lambda で実行するか                | `FALSE`                                   |
 | `JWT_SECRET_KEY` | JWT トークン署名用キー                 | `SECRET` (本番は変更必須)                 |
-| `DB_TYPE`        | DB の種類 (`MONGO_DB` / `DOCUMENT_DB`) | `MONGO_DB`                                |
+| `DB_TYPE`        | DB の種類 (`MONGO_DB` / `DOCUMENT_DB` / `DYNAMODB`) | `MONGO_DB`                     |
+| `DYNAMODB_REGISTRANT_TABLE` | DynamoDB のユーザーテーブル名 | `registrant` |
+| `DYNAMODB_TODO_TABLE` | DynamoDB の Todo テーブル名 | `todo` |
+| `DYNAMODB_ENDPOINT_URL` | DynamoDB Local 用。未設定時は AWS | 空 |
 | `MONGO_USERNAME` | DB ユーザー名                          | `mongo-user`                              |
 | `MONGO_PASSWORD` | DB パスワード                          | `mongo-password`                          |
 | `MONGO_HOSTNAME` | DB ホスト名                            | `mongo` (Docker 内), `localhost`          |

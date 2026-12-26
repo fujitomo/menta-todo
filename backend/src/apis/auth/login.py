@@ -1,9 +1,8 @@
 from constants import BasicResponses, Endpoints, Tags
 from constants.models import MultiPartModel
-from constants.other import COLLLECTION, ERROR_MESSAGE, REGISTRANT
+from constants.other import ERROR_MESSAGE, REGISTRANT
 from fastapi import APIRouter, Depends
 from funcs import AuthFuncs, DbFuncs, ExceptionFuncs
-from motor.motor_asyncio import AsyncIOMotorDatabase
 from pydantic import BaseModel, EmailStr
 
 
@@ -31,23 +30,13 @@ RESPONSES = BasicResponses.set_success_model(Response)
 )
 async def endpoint(
     body: LoginBody,
-    db: AsyncIOMotorDatabase = Depends(DbFuncs.get_database),
+    repos=Depends(DbFuncs.get_repos),
 ):
-    # ユーザーを取得（パスワード検証は後で行う）
-    user = await db[COLLLECTION.REGISTRANT].find_one(
-        {
-            "$and": [
-                {REGISTRANT.EMAIL: body.email},
-                {REGISTRANT.IS_AUTHENTICATED: True},
-                {REGISTRANT.DELETE_DATE: None},
-            ]
-        }
-    )
+    user = await repos.registrant.find_login(body.email)
 
     if not user:
         ExceptionFuncs.raise_unauthorized(ERROR_MESSAGE.CERTIFICATION_FAILED)
 
-    # bcryptでパスワードを検証
     if not AuthFuncs.verify_password(body.password, user[REGISTRANT.PASSWORD]):
         ExceptionFuncs.raise_unauthorized(ERROR_MESSAGE.CERTIFICATION_FAILED)
 

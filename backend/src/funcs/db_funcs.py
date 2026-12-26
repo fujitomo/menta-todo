@@ -13,7 +13,20 @@ class User(BaseModel):
 class UtilsMongoDB:
     client: AsyncIOMotorClient = None
 
+
+class UtilsDynamoDB:
+    resource = None
+
+
 db = UtilsMongoDB()
+dynamodb = UtilsDynamoDB()
+
+
+class AppRepos:
+    def __init__(self, registrant, todo):
+        self.registrant = registrant
+        self.todo = todo
+
 
 class DbFuncs:
     @staticmethod
@@ -40,12 +53,41 @@ class DbFuncs:
             db.client = AsyncIOMotorClient(
                 f"mongodb://{username}:{password}@{cluster_endpoint}:{port}/?tls=true&tlsCAFile={ssl_cert_path}&replicaSet=rs0&readPreference=secondaryPreferred&retryWrites=false"
             )
+        elif env.DB_TYPE == DB_TYPE.DYNAMODB:
+            from repositories.dynamo_repos import (
+                create_dynamodb_resource,
+                ensure_local_tables,
+            )
+
+            dynamodb.resource = create_dynamodb_resource()
+            ensure_local_tables(dynamodb.resource)
 
     @staticmethod
     async def close_connect():
         if db.client is not None:
             db.client.close()
+        dynamodb.resource = None
 
     @staticmethod
     async def get_database() -> AsyncIOMotorDatabase:
         return db.client[env.MONGO_DB]
+
+    @staticmethod
+    async def get_repos() -> AppRepos:
+        if env.DB_TYPE == DB_TYPE.DYNAMODB:
+            from repositories.dynamo_repos import DynamoRegistrantRepo, DynamoTodoRepo
+
+            return AppRepos(
+                DynamoRegistrantRepo(
+                    dynamodb.resource.Table(env.DYNAMODB_REGISTRANT_TABLE)
+                ),
+                DynamoTodoRepo(dynamodb.resource.Table(env.DYNAMODB_TODO_TABLE)),
+            )
+
+        from repositories.mongo_repos import MongoRegistrantRepo, MongoTodoRepo
+
+        database = await DbFuncs.get_database()
+        return AppRepos(
+            MongoRegistrantRepo(database),
+            MongoTodoRepo(database),
+        )

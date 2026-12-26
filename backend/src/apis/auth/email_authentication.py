@@ -1,9 +1,8 @@
 from constants import BasicResponses, Endpoints, Tags
-from constants.other import COLLLECTION, ERROR_MESSAGE, REGISTRANT
+from constants.other import ERROR_MESSAGE, REGISTRANT
 from fastapi import APIRouter, Depends, Request
 from fastapi.security import HTTPBearer
 from funcs import AuthFuncs, DbFuncs, ExceptionFuncs, UtilFuncs
-from motor.motor_asyncio import AsyncIOMotorDatabase
 from pydantic import BaseModel
 
 
@@ -31,11 +30,10 @@ bearer_scheme = HTTPBearer()
 async def endpoint(
     request: Request,
     request_model: RequestModel,
-    db: AsyncIOMotorDatabase = Depends(DbFuncs.get_database),
+    repos=Depends(DbFuncs.get_repos),
 ):
-    collection = db[COLLLECTION.REGISTRANT]
     token_info = request.state.token_info
-    user = await collection.find_one({REGISTRANT.USER_ID: token_info.user_id})
+    user = await repos.registrant.find_by_user_id(token_info.user_id)
 
     if not user:
         ExceptionFuncs.raise_not_found(ERROR_MESSAGE.NOT_FOUND)
@@ -47,41 +45,27 @@ async def endpoint(
         number_verification = AuthFuncs.get_next_number_verification(
             user[REGISTRANT.NUMBER_VERIFICATION]
         )
-        await collection.update_one(
+        await repos.registrant.update_by_user_id(
+            token_info.user_id,
             {
-                "$and": [
-                    {REGISTRANT.USER_ID: token_info.user_id},
-                    {REGISTRANT.DELETE_DATE: None},
-                ]
-            },
-            {
-                "$set": {
-                    REGISTRANT.NUMBER_VERIFICATION: number_verification,
-                    REGISTRANT.UPDATE_DATE: UtilFuncs.get_now_isodatetime(),
-                }
+                REGISTRANT.NUMBER_VERIFICATION: number_verification,
+                REGISTRANT.UPDATE_DATE: UtilFuncs.get_now_isodatetime(),
             },
         )
         ExceptionFuncs.raise_unauthorized(ERROR_MESSAGE.TOKEN_PASSWORD)
 
-    result = await collection.update_one(
+    matched_count = await repos.registrant.update_by_user_id(
+        token_info.user_id,
         {
-            "$and": [
-                {REGISTRANT.USER_ID: token_info.user_id},
-                {REGISTRANT.DELETE_DATE: None},
-            ]
-        },
-        {
-            "$set": {
-                REGISTRANT.IS_AUTHENTICATED: True,
-                REGISTRANT.ONETIME_PASSWORD: None,
-                REGISTRANT.NUMBER_GENRATION: REGISTRANT.INIT_NUMBER_GENRATION,
-                REGISTRANT.NUMBER_VERIFICATION: REGISTRANT.INIT_NUMBER_VERIFICATION,
-                REGISTRANT.UPDATE_DATE: UtilFuncs.get_now_isodatetime(),
-            }
+            REGISTRANT.IS_AUTHENTICATED: True,
+            REGISTRANT.ONETIME_PASSWORD: None,
+            REGISTRANT.NUMBER_GENRATION: REGISTRANT.INIT_NUMBER_GENRATION,
+            REGISTRANT.NUMBER_VERIFICATION: REGISTRANT.INIT_NUMBER_VERIFICATION,
+            REGISTRANT.UPDATE_DATE: UtilFuncs.get_now_isodatetime(),
         },
     )
 
-    if result.matched_count == 0:
+    if matched_count == 0:
         ExceptionFuncs.raise_not_found(ERROR_MESSAGE.NOT_FOUND)
 
     access_token = AuthFuncs.get_access_token(token_info.user_id)

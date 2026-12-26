@@ -64,7 +64,14 @@ cd menta-todo
 
 #### バックエンド（`backend/.env` など）
 
-FastAPI アプリは環境変数をすべて必須として読み込みます。`.env` ファイルを作成し、Docker では `env_file`（例: `.env.sandbox`）経由で読み込ませてください。
+FastAPI アプリは環境変数を読み込みます。`backend/.env.sandbox` は Git 管理外です。初回は `backend/.env.sandbox.example` をコピーするか、コピーしてリネームして使います。
+
+```bash
+cd backend
+copy .env.sandbox.example .env.sandbox
+```
+
+コピー後に `.env.sandbox` を編集します。Docker ではこのファイルを `env_file` 経由で読み込みます。
 
 | 変数名                                | 必須 | 説明                                                                                     |
 | ------------------------------------- | ---- | ---------------------------------------------------------------------------------------- |
@@ -165,7 +172,7 @@ npm run dev
   - MongoDB (ユーザー: `mongo-user` / パスワード: `mongo-password`) が同時に立ち上がります。
 - 本番想定: `docker compose -f backend/docker-compose.yaml up --build -d`
   - Nginx リバースプロキシが起動し、`custom_proxy_settings.conf` で 20MB のアップロード制限を設定しています。
-  - `.env.sandbox` をベースに本番値へ差し替えてください。
+  - `.env.sandbox.example` をコピーして `.env.sandbox` を作り、本番値へ差し替えてください。
 
 #### データベースの初期化
 

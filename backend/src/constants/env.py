@@ -2,7 +2,7 @@ import os
 from pathlib import Path
 from typing import Optional, Tuple
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 def _parse_env_line(line: str) -> Optional[Tuple[str, str]]:
@@ -50,18 +50,21 @@ class EnvModel(BaseModel):
     SERVER_LAMBDA: str = "FALSE"
     DB_TYPE: str
     JWT_SECRET_KEY: str
-    MONGO_USERNAME: str
-    MONGO_PASSWORD: str
-    MONGO_HOSTNAME: str
-    MONGO_PORT: int
-    MONGO_DB: str
+    MONGO_USERNAME: Optional[str] = ""
+    MONGO_PASSWORD: Optional[str] = ""
+    MONGO_HOSTNAME: Optional[str] = ""
+    MONGO_PORT: Optional[int] = 27017
+    MONGO_DB: Optional[str] = ""
+    DYNAMODB_REGISTRANT_TABLE: str = "registrant"
+    DYNAMODB_TODO_TABLE: str = "todo"
+    DYNAMODB_ENDPOINT_URL: Optional[str] = ""
     IAM_USERNAME: Optional[str] = ""
     SMTP_USERNAME: str
     SMTP_PASSWORD: str
     USER_NAME: Optional[str] = ""
     PASSWORD: Optional[str] = ""
-    ACCESS_KEY_ID: str
-    SECRET_ACCESS_KEY: str
+    ACCESS_KEY_ID: Optional[str] = ""
+    SECRET_ACCESS_KEY: Optional[str] = ""
     CONSOLE_LOGIN_LINK: Optional[str] = ""
     FROM_NAME: str
     FROM_EMAIL: str
@@ -75,6 +78,35 @@ class EnvModel(BaseModel):
     AWSMAIL_HOST: str
     ALLOWED_ORIGINS: Optional[str] = ""
     DEBUG_MODE: bool = False
+
+    @model_validator(mode="after")
+    def validate_db_settings(self):
+        if self.DB_TYPE in ("MONGO_DB", "DOCUMENT_DB"):
+            missing = [
+                name
+                for name, value in (
+                    ("MONGO_USERNAME", self.MONGO_USERNAME),
+                    ("MONGO_PASSWORD", self.MONGO_PASSWORD),
+                    ("MONGO_HOSTNAME", self.MONGO_HOSTNAME),
+                    ("MONGO_DB", self.MONGO_DB),
+                )
+                if not value
+            ]
+            if missing:
+                raise ValueError(
+                    "MongoDB / DocumentDB 利用時は次の環境変数が必要です: "
+                    + ", ".join(missing)
+                )
+        elif self.DB_TYPE == "DYNAMODB":
+            if not self.DYNAMODB_REGISTRANT_TABLE or not self.DYNAMODB_TODO_TABLE:
+                raise ValueError(
+                    "DYNAMODB 利用時は DYNAMODB_REGISTRANT_TABLE と DYNAMODB_TODO_TABLE が必要です"
+                )
+        else:
+            raise ValueError(
+                "DB_TYPE は MONGO_DB / DOCUMENT_DB / DYNAMODB のいずれかを指定してください"
+            )
+        return self
 
 
 env = EnvModel(**os.environ)

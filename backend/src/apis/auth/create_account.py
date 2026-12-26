@@ -1,9 +1,7 @@
 import datetime
 
 from constants import BasicResponses, Endpoints, Tags
-from constants.other import (COLLLECTION, EMAIL_MESSAGE, ERROR_MESSAGE,
-                             REGISTRANT)
-from motor.motor_asyncio import AsyncIOMotorDatabase
+from constants.other import EMAIL_MESSAGE, ERROR_MESSAGE, REGISTRANT
 from fastapi import APIRouter, Depends
 from funcs import AuthFuncs, DbFuncs, ExceptionFuncs, send_mail
 from funcs.auth_funcs import TokenPayload, TokenType
@@ -35,55 +33,45 @@ RESPONSES = BasicResponses.set_success_model(Response)
 )
 async def endpoint(
     body: CreateAccountBody,
-    db: AsyncIOMotorDatabase = Depends(DbFuncs.get_database),
+    repos=Depends(DbFuncs.get_repos),
 ):
-    # DBのコレクションを定義
-    collection = db[COLLLECTION.REGISTRANT]
-
-    # DBへの無駄なアクセスを防ぐため、パスワードを先にチェック
     password = body.password
     is_password_format = AuthFuncs.is_password_format(password)
     if not is_password_format:
         ExceptionFuncs.raise_bad_request(ERROR_MESSAGE.PASSWORD_LIMIT)
 
     email = body.email
-    # emailのフォーマット確認
     is_email_format = AuthFuncs.is_email_format(email)
     if not is_email_format:
         ExceptionFuncs.raise_bad_request(ERROR_MESSAGE.INVALID_MAIL_FORMAT)
 
-    # emailが既に登録されているか確認
-    is_email_exists = await AuthFuncs.email_exists(collection, email, True)
+    is_email_exists = await AuthFuncs.email_exists(repos.registrant, email, True)
     if is_email_exists:
         ExceptionFuncs.raise_conflict(ERROR_MESSAGE.DUPLICATED)
 
-    # メールアドレスが登録されているか確認
-    is_email_exists = await AuthFuncs.email_exists(collection, email, False)
+    is_email_exists = await AuthFuncs.email_exists(repos.registrant, email, False)
     onePassword = AuthFuncs.random_name(6)
-    # パスワードをハッシュ化
     hash_password = AuthFuncs.create_hash(password)
     if is_email_exists:
         user_id = is_email_exists[REGISTRANT.USER_ID]
         number_genration = AuthFuncs.get_next_number_genration(is_email_exists[REGISTRANT.NUMBER_GENRATION])
-        result = await collection.update_one(
-            {"$and": [
-                         {REGISTRANT.EMAIL: email},
-                         {REGISTRANT.DELETE_DATE: None}]},
-            {"$set": {
+        matched_count = await repos.registrant.update_unauthenticated_by_email(
+            email,
+            {
                 REGISTRANT.PASSWORD: hash_password,
                 REGISTRANT.ONETIME_PASSWORD: onePassword,
                 REGISTRANT.NUMBER_GENRATION: number_genration,
                 REGISTRANT.NUMBER_VERIFICATION: REGISTRANT.INIT_NUMBER_VERIFICATION,
-                REGISTRANT.UPDATE_DATE: UtilFuncs.get_now_isodatetime()
-            }},
+                REGISTRANT.UPDATE_DATE: UtilFuncs.get_now_isodatetime(),
+            },
         )
 
-        if result.matched_count == 0:
+        if matched_count == 0:
             ExceptionFuncs.raise_not_found(ERROR_MESSAGE.NOT_FOUND)
 
     else:
         user_id = UtilFuncs.get_uniqueid()
-        result = await collection.insert_one({
+        acknowledged = await repos.registrant.insert({
                 REGISTRANT.USER_ID: user_id,
                 REGISTRANT.EMAIL: email,
                 REGISTRANT.PASSWORD: hash_password,
@@ -95,10 +83,9 @@ async def endpoint(
                 REGISTRANT.CREATE_DATE: UtilFuncs.get_now_isodatetime()
         })
 
-        if not result.acknowledged:
+        if not acknowledged:
             ExceptionFuncs.raise_internal_server_error(ERROR_MESSAGE.CREATE_FAILED)
 
-    # 有効期限を設定。
     expires = datetime.datetime.utcnow() + datetime.timedelta(minutes=+10)
     try:
         await send_mail.send_mail_aws(
@@ -115,26 +102,3 @@ async def endpoint(
                              exp=int(expires.timestamp())))
 
     return Response(accesstoken=token, refreshtoken=token)
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

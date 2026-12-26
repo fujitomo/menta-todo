@@ -43,6 +43,16 @@ services:
         max-file: "10"
         max-size: 3m
 
+  dynamodb:
+    image: amazon/dynamodb-local:2.5.2
+    container_name: dynamodb
+    restart: always
+    command: ["-jar", "DynamoDBLocal.jar", "-sharedDb", "-inMemory"]
+    networks:
+      - menta-dev
+    ports:
+      - 8000:8000
+
 volumes:
   db_volume:
   db_config:

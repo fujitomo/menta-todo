@@ -1,6 +1,7 @@
 # ==========================================
 # 機密情報・シークレット
 # ==========================================
+backend/.env.sandbox
 backend/.env.sandbox.backup
 backend/.env.sandbox.local
 backend/src/funcs/*.pem
